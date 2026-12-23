@@ -1,0 +1,10 @@
+# Settings that are not secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quizarena-config
+  namespace: quizarena
+data:
+  REDIS_URL: redis://redis:6379/0
+  QUESTION_SECONDS: "20"
+  ROOM_TTL_SECONDS: "7200"

@@ -1,0 +1,126 @@
+"""PostgreSQL: connection pool, schema, and the few queries the app needs."""
+import time
+from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from . import config
+from .seed_data import seed_questions
+
+pool = ConnectionPool(
+    config.DATABASE_URL,
+    min_size=1,
+    max_size=5,
+    open=False,
+    kwargs={"row_factory": dict_row, "connect_timeout": 3},
+    check=ConnectionPool.check_connection,  # drop connections that died, e.g. after a DB restart
+)
+
+SCHEMA_LOCK = 418
+
+
+def start(attempts=30):
+    """Open the pool, create the tables and add the sample questions.
+
+    Several pods may start together. An advisory lock makes them take turns.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            psycopg.connect(config.DATABASE_URL, connect_timeout=3).close()
+            break
+        except psycopg.OperationalError as err:  # the database may still be starting
+            print(f"Database not ready ({attempt}/{attempts}): {err}", flush=True)
+            time.sleep(2)
+    else:
+        raise RuntimeError("The database did not become ready.")
+    pool.open(wait=True, timeout=30)
+
+    with pool.connection() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
+        conn.execute((Path(__file__).parent / "schema.sql").read_text())
+        added = insert_questions(conn, seed_questions())
+    print(f"Database ready. {added} sample questions added.", flush=True)
+
+
+def insert_questions(conn, questions):
+    """Insert validated questions. Returns how many were new (duplicates are skipped)."""
+    added = 0
+    for q in questions:
+        cur = conn.execute(
+            """INSERT INTO questions (category, topic, question, options, answer)
+               VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+            (q["category"], q["topic"], q["question"], q["options"], q["answer"]),
+        )
+        added += cur.rowcount
+    return added
+
+
+def add_questions(questions):
+    with pool.connection() as conn:
+        return insert_questions(conn, questions)
+
+
+def category_counts():
+    with pool.connection() as conn:
+        rows = conn.execute("SELECT category, count(*) AS count FROM questions GROUP BY category").fetchall()
+    counts = {row["category"]: row["count"] for row in rows}
+    return [{"name": name, "count": counts.get(name, 0)} for name in config.CATEGORIES]
+
+
+def question_ids(category):
+    with pool.connection() as conn:
+        if category == config.MIXED:
+            rows = conn.execute("SELECT id FROM questions").fetchall()
+        else:
+            rows = conn.execute("SELECT id FROM questions WHERE category = %s", (category,)).fetchall()
+    return [row["id"] for row in rows]
+
+
+def get_question(question_id):
+    with pool.connection() as conn:
+        return conn.execute(
+            "SELECT id, category, topic, question, options, answer FROM questions WHERE id = %s",
+            (question_id,),
+        ).fetchone()
+
+
+def list_questions(category=None, limit=100):
+    with pool.connection() as conn:
+        return conn.execute(
+            """SELECT id, category, topic, question FROM questions
+               WHERE %(category)s::text IS NULL OR category = %(category)s
+               ORDER BY id DESC LIMIT %(limit)s""",
+            {"category": category, "limit": limit},
+        ).fetchall()
+
+
+def save_result(room_code, category, player, score, correct, total):
+    with pool.connection() as conn:
+        conn.execute(
+            """INSERT INTO match_results (room_code, category, player, score, correct, total)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (room_code, category, player, score, correct, total),
+        )
+
+
+def history(limit=20):
+    with pool.connection() as conn:
+        return conn.execute(
+            """SELECT room_code, category, player, score, correct, total, finished_at
+               FROM match_results ORDER BY finished_at DESC, id DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+
+
+def clear_history():
+    """Delete all finished match results. Returns how many rows were deleted."""
+    with pool.connection() as conn:
+        return conn.execute("DELETE FROM match_results").rowcount
+
+
+def ping():
+    with pool.connection(timeout=3) as conn:
+        conn.execute("SELECT 1")
+

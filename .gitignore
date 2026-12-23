@@ -1,0 +1,10 @@
+.env
+*kubeconfig*
+k8s/secret.yaml
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+reports/
+.vscode/
+.idea/

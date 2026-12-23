@@ -1,0 +1,42 @@
+# Live game state only (rooms, locks, leaderboards), so nothing is written to disk.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: quizarena
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      securityContext:
+        runAsUser: 999    # the redis user of the alpine image
+        runAsNonRoot: true
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: ["--save", "", "--appendonly", "no"]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 6379 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: quizarena
+spec:
+  selector: { app: redis }
+  ports:
+    - port: 6379

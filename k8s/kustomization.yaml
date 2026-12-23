@@ -1,0 +1,13 @@
+# Everything the pipeline applies. The Jenkinsfile replaces __IMAGE__ and __VERSION__.
+# The Secret is not listed: infra/azure-setup.sh creates it once with random values.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres-pvc.yaml
+  - postgres-deployment.yaml
+  - redis-deployment.yaml
+  - app-deployment.yaml
+  - app-service.yaml
+  - hpa.yaml

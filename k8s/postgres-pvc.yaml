@@ -1,0 +1,11 @@
+# An Azure managed disk. The data survives when the Postgres pod is replaced.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: quizarena
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 4Gi

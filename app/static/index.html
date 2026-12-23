@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuizArena</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">QuizArena</a>
+    <nav><a href="#play">Play</a> <a href="#questions">Add questions</a></nav>
+  </header>
+
+  <main>
+    <!-- Start or join a room -->
+    <section id="view-home">
+      <h1>Test yourself on DevOps, ML, AI and CS.</h1>
+      <p class="lead">Every quiz has 10 questions. Play alone, or start a room, share the code and race
+        your friends. Each of you gets a different question at any moment.</p>
+      <div class="cards">
+        <form id="create-form" class="card">
+          <h2>Start a quiz</h2>
+          <label>Your name <input name="name" maxlength="20" required autocomplete="nickname"></label>
+          <label>Category <select name="category" id="category-select"></select></label>
+          <div class="pair">
+            <button type="submit" value="solo">Play alone</button>
+            <button type="submit" value="room" class="quiet">Start room for friends</button>
+          </div>
+          <p class="notice" role="status" hidden></p>
+        </form>
+        <form id="join-form" class="card">
+          <h2>Join a room</h2>
+          <label>Room code <input name="code" required placeholder="QZ-4821" pattern="[Qq][Zz]-\d{4}" maxlength="7" autocomplete="off"></label>
+          <label>Your name <input name="name" maxlength="20" required autocomplete="nickname"></label>
+          <button type="submit">Join room</button>
+          <p class="notice" role="status" hidden></p>
+        </form>
+      </div>
+      <div class="section-head">
+        <h2>Recent results</h2>
+        <button type="button" class="quiet" id="clear-open">Clear results</button>
+      </div>
+      <form id="clear-form" class="clear-form" hidden>
+        <label>Admin key <input name="key" type="password" required autocomplete="off"></label>
+        <button type="submit">Delete all results</button>
+        <button type="button" class="quiet" id="clear-cancel">Cancel</button>
+        <p class="notice" role="status" hidden></p>
+      </form>
+      <table class="history">
+        <thead><tr><th>Player</th><th>Room</th><th>Category</th><th>Score</th><th>Correct</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+    </section>
+
+    <!-- Playing -->
+    <section id="view-room" hidden>
+      <div class="room-head">
+        <p>Room <strong id="room-code"></strong> <span id="room-category"></span></p>
+        <button type="button" class="quiet" id="leave">Leave room</button>
+      </div>
+      <div class="game">
+        <div id="stage" aria-live="polite">
+          <div id="question-box" hidden>
+            <p class="meta"><span id="progress"></span> <span id="topic"></span></p>
+            <div class="timer"><div id="timer-bar"></div></div>
+            <h2 id="question-text"></h2>
+            <div class="options" id="options"></div>
+            <p id="feedback" class="feedback" hidden></p>
+          </div>
+          <p id="message" class="message"></p>
+        </div>
+        <aside>
+          <h2>Leaderboard</h2>
+          <ol id="leaderboard"></ol>
+          <p class="hint" id="share-hint">Share the code <strong id="share-code"></strong> so friends can join.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Adding questions -->
+    <section id="view-questions" hidden>
+      <h1>Add questions</h1>
+      <label class="admin">Admin key <input id="admin-key" type="password" autocomplete="off"></label>
+      <div class="cards">
+        <form id="question-form" class="card">
+          <h2>One question</h2>
+          <div class="pair">
+            <label>Category <select name="category" id="question-category"></select></label>
+            <label>Topic <input name="topic" maxlength="40" required placeholder="Docker"></label>
+          </div>
+          <label>Question <textarea name="question" maxlength="300" rows="2" required></textarea></label>
+          <label>Option A <input name="a" maxlength="120" required></label>
+          <label>Option B <input name="b" maxlength="120" required></label>
+          <label>Option C <input name="c" maxlength="120" required></label>
+          <label>Option D <input name="d" maxlength="120" required></label>
+          <label>Correct option
+            <select name="answer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select>
+          </label>
+          <button type="submit">Add question</button>
+          <p class="notice" role="status" hidden></p>
+        </form>
+        <form id="upload-form" class="card">
+          <h2>Many questions from a file</h2>
+          <p>A <strong>.csv</strong> file with this first line:</p>
+          <code>category,topic,question,option_a,option_b,option_c,option_d,answer</code>
+          <p>The answer is a letter from A to D. Or a <strong>.json</strong> list:</p>
+          <code>[{"category": "DevOps", "topic": "Docker", "question": "...", "options": ["...", "...", "...", "..."], "answer": 0}]</code>
+          <p>The answer is the position of the correct option, from 0 to 3. If one question is wrong, nothing is added.</p>
+          <label>File <input name="file" type="file" accept=".csv,.json" required></label>
+          <button type="submit">Upload file</button>
+          <p class="notice" role="status" hidden></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer id="footer"></footer>
+</body>
+</html>

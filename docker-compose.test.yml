@@ -1,0 +1,14 @@
+# Tests against real PostgreSQL and Redis:
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml run --build --rm tests
+services:
+  tests:
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgresql://quiz:${POSTGRES_PASSWORD}@postgres:5432/quizarena
+      REDIS_URL: redis://redis:6379/0
+      ADMIN_KEY: test-admin-key
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }

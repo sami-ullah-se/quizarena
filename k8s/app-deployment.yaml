@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quizarena
+  namespace: quizarena
+spec:
+  # No "replicas": the HorizontalPodAutoscaler decides (2 to 5).
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0   # keep every old pod until a new one is ready
+      maxSurge: 1
+  selector:
+    matchLabels: { app: quizarena }
+  template:
+    metadata:
+      labels: { app: quizarena }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: app
+          image: __IMAGE__
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef: { name: quizarena-config }
+          env:
+            - { name: APP_VERSION, value: "__VERSION__" }
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: quizarena-secrets, key: DATABASE_URL }
+            - name: ADMIN_KEY
+              valueFrom:
+                secretKeyRef: { name: quizarena-secrets, key: ADMIN_KEY }
+          # Ready = PostgreSQL and Redis answer. Until then the pod gets no traffic.
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 5
+            timeoutSeconds: 4
+          # Alive = the process answers. A database problem must not restart the app.
+          livenessProbe:
+            httpGet: { path: /livez, port: 8000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
