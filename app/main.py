@@ -1,5 +1,7 @@
 """QuizArena: web page and REST API."""
 import hmac
+import io
+import mimetypes
 import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,7 +10,8 @@ from typing import Annotated
 import psycopg
 import psycopg_pool
 import redis
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+import segno
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -21,6 +24,18 @@ STATIC = Path(__file__).parent / "static"
 cache = redis.Redis.from_url(config.REDIS_URL, decode_responses=True, socket_timeout=3, socket_connect_timeout=3)
 
 
+mimetypes.add_type("font/woff2", ".woff2")
+
+
+class Static(StaticFiles):
+    """Browsers check for a new version each time, so a deploy never mixes old and new files."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 @asynccontextmanager
 async def lifespan(app):
     db.start()
@@ -31,7 +46,7 @@ async def lifespan(app):
 
 app = FastAPI(title="QuizArena", version=config.APP_VERSION, lifespan=lifespan)
 app.middleware("http")(metrics.measure)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/static", Static(directory=STATIC), name="static")
 
 
 # --- Errors: always JSON with one "detail" message ---------------------------------
@@ -58,6 +73,9 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 class RoomIn(BaseModel):
     category: str = config.MIXED
     solo: bool = False  # True: only the creator plays
+    lobby: bool = False  # True: friends gather first, then a player starts the game
+    questions: Annotated[int, Field(ge=config.MIN_QUESTIONS, le=config.MAX_QUESTIONS,
+                                    multiple_of=config.QUESTION_STEP)] = config.MIN_QUESTIONS
 
 
 class JoinIn(BaseModel):
@@ -114,7 +132,8 @@ def prometheus_metrics():
 
 @app.get("/api/info")
 def info():
-    return {"version": config.APP_VERSION, "pod": socket.gethostname(), "seconds_per_question": config.QUESTION_SECONDS}
+    return {"version": config.APP_VERSION, "pod": socket.gethostname(), "seconds_per_question": config.QUESTION_SECONDS,
+            "public_url": config.PUBLIC_URL}
 
 
 # --- Questions ------------------------------------------------------------------------------
@@ -157,7 +176,7 @@ async def upload_questions(file: UploadFile = File(...)):
 
 @app.post("/api/rooms", status_code=201)
 def create_room(body: RoomIn):
-    code = rooms.create_room(cache, body.category, body.solo)
+    code = rooms.create_room(cache, body.category, body.solo, body.lobby, body.questions)
     metrics.ROOMS.inc()
     return {"code": code}
 
@@ -165,12 +184,36 @@ def create_room(body: RoomIn):
 @app.get("/api/rooms/{code}")
 def room(code: Code):
     meta = rooms.room_meta(cache, code)
-    return {"code": code, **meta, "players": rooms.leaderboard(cache, code, top=config.MAX_PLAYERS)}
+    return {"code": code, **meta, "started": rooms.started(cache, code, meta),
+            "players": rooms.leaderboard(cache, code, top=config.MAX_PLAYERS)}
 
 
 @app.post("/api/rooms/{code}/join", status_code=201)
 def join_room(code: Code, body: JoinIn):
     return {"token": rooms.join(cache, code, body.name), "name": body.name}
+
+
+@app.get("/api/rooms/{code}/qr.svg")
+def room_qr(code: Code, request: Request):
+    """A QR code of the invite link, so phones can join without typing."""
+    rooms.room_meta(cache, code)
+    base = config.PUBLIC_URL or str(request.base_url).rstrip("/")
+    out = io.BytesIO()
+    segno.make(f"{base}/#join/{code}", error="m").save(out, kind="svg", scale=6, border=2, light="#fff", omitsize=True)
+    return Response(out.getvalue(), media_type="image/svg+xml")
+
+
+@app.post("/api/rooms/{code}/start")
+def start_room(code: Code, token: Annotated[str, Depends(player_token)]):
+    rooms.player(cache, code, token)
+    rooms.start(cache, code)
+    return {"started": True}
+
+
+@app.post("/api/rooms/{code}/leave")
+def leave_room(code: Code, token: Annotated[str, Depends(player_token)]):
+    rooms.leave(cache, code, token, rooms.player(cache, code, token))
+    return {"left": True}
 
 
 @app.post("/api/rooms/{code}/next")
@@ -194,6 +237,11 @@ def leaderboard(code: Code):
 @app.get("/api/history")
 def history(limit: Annotated[int, Query(ge=1, le=100)] = 20):
     return db.history(limit)
+
+
+@app.get("/api/leaderboard")
+def all_time_leaderboard(category: str | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 10):
+    return db.top_players(category, limit)
 
 
 @app.delete("/api/history", dependencies=[Depends(require_admin)])

@@ -43,7 +43,7 @@ app/
   schema.sql       tables
   rooms.py         rooms, non-overlapping questions, leaderboard (Redis)
   questions.py     checks for new questions, CSV and JSON upload
-  seed_data.py     50 sample questions in four categories
+  seed_data.py     100 sample questions in four categories
   metrics.py       Prometheus counters and latencies
   static/          the web page (HTML, CSS, JavaScript)
 tests/             30 unit and API tests (real PostgreSQL and Redis)
@@ -79,11 +79,15 @@ docker compose -f docker-compose.yml -f docker-compose.test.yml down --volumes
 | `GET /api/questions?category=` | Questions, without answers |
 | `POST /api/questions` | Add one question. Header `X-Admin-Key` |
 | `POST /api/questions/upload` | Add many from a `.csv` or `.json` file. Header `X-Admin-Key` |
-| `POST /api/rooms` | `{"category": "Mixed", "solo": false}`, returns the room code. `"solo": true` lets only the creator play |
+| `POST /api/rooms` | `{"category": "Mixed", "solo": false}`, returns the room code. `"solo": true` lets only the creator play. `"lobby": true` waits until a player starts the game, which needs at least two players. `"questions"` is 10 to 100 in steps of 5 |
+| `POST /api/rooms/{code}/start` | Start a room that has a lobby. Header `X-Player-Token` |
+| `POST /api/rooms/{code}/leave` | Leave the lobby before the start. Header `X-Player-Token` |
+| `GET /api/rooms/{code}/qr.svg` | QR code of the invite link |
 | `POST /api/rooms/{code}/join` | `{"name": "Ali"}`, returns a player token |
-| `POST /api/rooms/{code}/next` | Next question. Header `X-Player-Token` |
+| `POST /api/rooms/{code}/next` | Next question, or the final score with a review of all answers. Header `X-Player-Token` |
 | `POST /api/rooms/{code}/answer` | `{"question_id": 7, "choice": 2}`. Header `X-Player-Token` |
 | `GET /api/rooms/{code}/leaderboard` | Scores, highest first |
+| `GET /api/leaderboard?category=` | Best game of each player name |
 | `GET /api/history` | Finished games from PostgreSQL |
 | `DELETE /api/history` | Delete all finished games. Header `X-Admin-Key` |
 | `GET /healthz` | 200 when PostgreSQL and Redis answer, otherwise 503 |
@@ -145,7 +149,7 @@ alias k='kubectl -n quizarena'
 |---|---|---|
 | 0:00 | Start a room on your laptop, join it from your phone with the code | Two players never see the same question at once; the leaderboard updates live |
 | 0:40 | In `app/static/index.html`, change the headline to "Quiz your friends: version 2", commit and push | The webhook starts Jenkins |
-| 0:50 | Jenkins: Test, Build image, Push, Deploy | 30 tests on real PostgreSQL and Redis; a failure stops everything |
+| 0:50 | Jenkins: Test, Build image, Push, Deploy | 39 tests on real PostgreSQL and Redis; a failure stops everything |
 | 1:00 | `k get pods -w` | **Rolling update**: a new pod becomes ready before an old one stops |
 | 1:40 | Reload the page | New headline; the footer shows the new version (build number and commit) |
 | 1:50 | Load test, below | **HPA**: CPU goes up, pods go from 2 to up to 5 |
@@ -178,7 +182,9 @@ shows that the questions are still there afterwards, because they are on the per
 
 ## Assumptions
 
+- Invite links and QR codes use the address in the browser. `localhost` opens only on your own computer, so for phones on
+  the same Wi-Fi set `PUBLIC_URL=http://<your Wi-Fi address>:8088` in `.env`.
+- Players have no accounts: the leaderboard groups results by name.
 - Rooms live in Redis for two hours. If Redis restarts, running games are lost; history and questions are not.
 - 10 points per correct answer, 20 seconds per question (`QUESTION_SECONDS` in `k8s/configmap.yaml`).
-- Exactly 10 questions per player (`QUESTIONS_PER_PLAYER` in `app/config.py`), so a category needs at least
-  10 questions. Up to 8 players per room, or 1 in a solo game. If every remaining question of a player is held by others, the player waits a moment.
+- The creator chooses 10 to 100 questions, in steps of 5, but not more than the category holds. Up to 8 players per room, or 1 in a solo game. If every remaining question of a player is held by others, the player waits a moment.

@@ -65,7 +65,7 @@ def test_correct_answer_scores_and_cannot_be_sent_twice(client, room):
     right = db.get_question(question["id"])["answer"]
 
     first = answer(client, room, headers, question, right)
-    assert first.json() == {"correct": True, "correct_choice": right, "score": config.POINTS_PER_CORRECT}
+    assert first.json() == {"correct": True, "correct_choice": right, "score": config.POINTS_PER_CORRECT, "streak": 1}
     assert answer(client, room, headers, question, right).status_code == 409
 
 
@@ -105,10 +105,28 @@ def test_a_student_alone_answers_exactly_10_questions(client):
         answer(client, code, headers, shown["question"], db.get_question(shown["question"]["id"])["answer"])
     assert len(seen) == 10  # no question twice
     finished = next_question(client, code, headers)
+    review = finished.pop("review")
+    assert {row["id"] for row in review} == seen and all(row["choice"] == row["answer"] for row in review)
     assert finished == {"status": "finished", "score": 100, "correct": 10, "total": 10}
     next_question(client, code, headers)  # asking again must not save twice
     saved = [row for row in client.get("/api/history?limit=100").json() if row["room_code"] == code]
     assert len(saved) == 1 and saved[0]["score"] == 100
+
+
+def test_players_choose_the_number_of_questions(client):
+    def create(**body):
+        return client.post("/api/rooms", json={"solo": True, **body})
+
+    code = create(category="Mixed", questions=100).json()["code"]
+    assert next_question(client, code, join(client, code, "Marathon"))["total"] == 100
+    code = create(category="DevOps", questions=15).json()["code"]
+    headers = join(client, code, "Fifteen")
+    for _ in range(15):
+        answer(client, code, headers, next_question(client, code, headers)["question"], 0)
+    assert next_question(client, code, headers)["total"] == 15
+    for bad in (5, 12, 105):
+        assert create(category="Mixed", questions=bad).status_code == 422
+    assert create(category="DevOps", questions=100).status_code == 409  # more than the category has
 
 
 def test_nobody_else_can_join_a_solo_game(client):
@@ -138,6 +156,50 @@ def test_only_the_admin_clears_the_results(client):
     response = client.delete("/api/history", headers=ADMIN)
     assert response.status_code == 200 and response.json()["deleted"] >= 1
     assert client.get("/api/history").json() == []
+
+
+def test_a_lobby_waits_until_a_player_starts(client):
+    code = client.post("/api/rooms", json={"category": "DevOps", "lobby": True}).json()["code"]
+    host = join(client, code, "Host")
+    alone = client.post(f"/api/rooms/{code}/start", headers=host)
+    assert alone.status_code == 409 and "another player" in alone.json()["detail"]
+    client.post(f"/api/rooms/{code}/leave", headers=join(client, code, "Quitter"))  # does not count any more
+    assert client.post(f"/api/rooms/{code}/start", headers=host).status_code == 409
+    guest = join(client, code, "Guest")
+    assert next_question(client, code, host) == {"status": "lobby"}
+    assert client.get(f"/api/rooms/{code}").json()["started"] is False
+    assert client.post(f"/api/rooms/{code}/start").status_code == 401  # only players start the game
+    assert client.post(f"/api/rooms/{code}/start", headers=host).status_code == 200
+    assert client.get(f"/api/rooms/{code}").json()["started"] is True
+    assert next_question(client, code, guest)["status"] == "question"
+
+
+def test_the_player_sees_what_happened_to_earlier_questions(client, room, monkeypatch):
+    headers = join(client, room, "Tracker")
+    for wrong in (0, 1):
+        question = next_question(client, room, headers)["question"]
+        right = db.get_question(question["id"])["answer"]
+        assert answer(client, room, headers, question, (right + wrong) % 4).json()["streak"] == 1 - wrong
+    monkeypatch.setattr(config, "QUESTION_SECONDS", 1)
+    next_question(client, room, headers)
+    time.sleep(1.2)  # no answer in time
+    assert next_question(client, room, headers)["results"] == ["right", "wrong", "missed"]
+
+
+def test_all_time_leaderboard_ranks_the_best_game(client):
+    name = f"Champ {uuid.uuid4().hex[:8]}"
+    db.save_result("QZ-1111", "DevOps", name, 40, 4, 10)
+    db.save_result("QZ-1112", "Mixed", name, 100, 10, 10)
+    rows = {row["player"]: row for row in client.get("/api/leaderboard?limit=50").json()}
+    assert rows[name] == {"player": name, "best": 100, "games": 2, "accuracy": 70}
+    devops = {row["player"]: row for row in client.get("/api/leaderboard?category=DevOps&limit=50").json()}
+    assert devops[name]["best"] == 40
+
+
+def test_the_room_qr_code_is_an_svg(client, room):
+    response = client.get(f"/api/rooms/{room}/qr.svg")
+    assert response.headers["content-type"] == "image/svg+xml" and b"<svg" in response.content
+    assert client.get("/api/rooms/QZ-0000/qr.svg").status_code == 404
 
 
 def test_playing_needs_a_token(client, room):

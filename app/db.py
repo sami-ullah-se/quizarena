@@ -86,6 +86,15 @@ def get_question(question_id):
         ).fetchone()
 
 
+def get_questions(question_ids):
+    with pool.connection() as conn:
+        rows = conn.execute(
+            "SELECT id, category, topic, question, options, answer FROM questions WHERE id = ANY(%s)",
+            (question_ids,),
+        ).fetchall()
+    return {row["id"]: row for row in rows}
+
+
 def list_questions(category=None, limit=100):
     with pool.connection() as conn:
         return conn.execute(
@@ -111,6 +120,18 @@ def history(limit=20):
             """SELECT room_code, category, player, score, correct, total, finished_at
                FROM match_results ORDER BY finished_at DESC, id DESC LIMIT %s""",
             (limit,),
+        ).fetchall()
+
+
+def top_players(category=None, limit=10):
+    """Best game of each player name, then accuracy over all their games."""
+    with pool.connection() as conn:
+        return conn.execute(
+            """SELECT player, max(score) AS best, count(*) AS games,
+                      round(100.0 * sum(correct) / sum(total))::int AS accuracy
+               FROM match_results WHERE %(category)s::text IS NULL OR category = %(category)s
+               GROUP BY player ORDER BY best DESC, accuracy DESC, games DESC, player LIMIT %(limit)s""",
+            {"category": category, "limit": limit},
         ).fetchall()
 
 

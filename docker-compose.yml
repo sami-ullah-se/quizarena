@@ -12,6 +12,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       ADMIN_KEY: ${ADMIN_KEY:?Copy .env.example to .env first}
       APP_VERSION: ${IMAGE_TAG:-local}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
