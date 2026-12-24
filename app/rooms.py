@@ -15,6 +15,7 @@ Keys of one room (all expire after ROOM_TTL_SECONDS):
 import json
 import random
 import secrets
+from itertools import zip_longest
 
 from redis import Redis
 
@@ -61,6 +62,17 @@ def room_meta(r: Redis, code):
     return json.loads(raw)
 
 
+def _pick(category, total):
+    """Random questions with easy, medium and hard in equal parts, as far as the bank has them."""
+    pools = db.question_ids_by_difficulty(category)
+    for pool in pools:
+        random.shuffle(pool)
+    random.shuffle(pools)
+    picked = [i for row in zip_longest(*pools) for i in row if i is not None][:total]
+    random.shuffle(picked)
+    return picked
+
+
 def started(r: Redis, code, meta):
     return not meta.get("lobby") or r.exists(f"room:{code}:started") == 1
 
@@ -96,12 +108,11 @@ def join(r: Redis, code, name):
         raise GameError(409, "Somebody in this room already has this name.")
 
     # Every player gets their own random order, so friends rarely want the same question.
-    ids = db.question_ids(meta["category"])
-    random.shuffle(ids)
+    ids = _pick(meta["category"], meta["total"])
     ttl = config.ROOM_TTL_SECONDS
     with r.pipeline() as pipe:
         pipe.hset(f"{key}:tokens", token, name)
-        pipe.rpush(f"{key}:queue:{name}", *ids[: meta["total"]])
+        pipe.rpush(f"{key}:queue:{name}", *ids)
         pipe.zadd(f"{key}:board", {name: 0}, nx=True)
         pipe.hset(f"{key}:stats:{name}", mapping={"answered": 0, "correct": 0})
         for suffix in ("tokens", "names", f"queue:{name}", "board", f"stats:{name}"):
@@ -213,7 +224,7 @@ def _question_view(question_id, meta, r, key, name, seconds_left):
         "total": meta["total"],
         "seconds_left": max(int(seconds_left), 1),
         "results": [row["result"] for row in _results(r, key, name)[:-1]],  # without the open question
-        "question": {key_: question[key_] for key_ in ("id", "category", "topic", "question", "options")},
+        "question": {key_: question[key_] for key_ in ("id", "category", "topic", "question", "options", "difficulty")},
     }
 
 

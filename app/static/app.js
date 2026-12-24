@@ -395,7 +395,7 @@ function showQuestion(data) {
   setStage("question");
   drawSteps($("#steps"), data.results, data.total);
   $("#progress").textContent = `Question ${data.number} of ${data.total}`;
-  $("#topic").textContent = q.category === q.topic ? q.topic : `${q.category}: ${q.topic}`;
+  $("#topic").textContent = `${q.category}: ${q.topic}, ${q.difficulty.toLowerCase()}`;
   $("#question-text").textContent = q.question;
   $("#feedback").textContent = "";
   $("#next").hidden = true;

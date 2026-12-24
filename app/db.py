@@ -40,18 +40,27 @@ def start(attempts=30):
     with pool.connection() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK,))
         conn.execute((Path(__file__).parent / "schema.sql").read_text())
-        added = insert_questions(conn, seed_questions())
-    print(f"Database ready. {added} sample questions added.", flush=True)
+        added = insert_questions(conn, seed_questions(), update=True)
+    print(f"Database ready. {added} sample questions added or updated.", flush=True)
 
 
-def insert_questions(conn, questions):
-    """Insert validated questions. Returns how many were new (duplicates are skipped)."""
+UPDATE = """(lower(question)) DO UPDATE SET (category, topic, options, answer, difficulty)
+    = (EXCLUDED.category, EXCLUDED.topic, EXCLUDED.options, EXCLUDED.answer, EXCLUDED.difficulty)
+    WHERE (questions.category, questions.topic, questions.options, questions.answer, questions.difficulty)
+    IS DISTINCT FROM (EXCLUDED.category, EXCLUDED.topic, EXCLUDED.options, EXCLUDED.answer, EXCLUDED.difficulty)"""
+
+
+def insert_questions(conn, questions, update=False):
+    """Insert validated questions. Returns how many rows changed.
+
+    Duplicates are skipped, or corrected with update=True (the sample questions of a new version)."""
     added = 0
     for q in questions:
         cur = conn.execute(
-            """INSERT INTO questions (category, topic, question, options, answer)
-               VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
-            (q["category"], q["topic"], q["question"], q["options"], q["answer"]),
+            """INSERT INTO questions (category, topic, question, options, answer, difficulty)
+               VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT """ + (UPDATE if update else "DO NOTHING"),
+            (q["category"], q["topic"], q["question"], q["options"], q["answer"],
+             q.get("difficulty", "Medium")),
         )
         added += cur.rowcount
     return added
@@ -78,10 +87,20 @@ def question_ids(category):
     return [row["id"] for row in rows]
 
 
+def question_ids_by_difficulty(category):
+    with pool.connection() as conn:
+        rows = conn.execute(
+            """SELECT difficulty, array_agg(id) AS ids FROM questions
+               WHERE %(category)s = %(mixed)s OR category = %(category)s GROUP BY difficulty""",
+            {"category": category, "mixed": config.MIXED},
+        ).fetchall()
+    return [row["ids"] for row in rows]
+
+
 def get_question(question_id):
     with pool.connection() as conn:
         return conn.execute(
-            "SELECT id, category, topic, question, options, answer FROM questions WHERE id = %s",
+            "SELECT id, category, topic, question, options, answer, difficulty FROM questions WHERE id = %s",
             (question_id,),
         ).fetchone()
 
@@ -89,7 +108,7 @@ def get_question(question_id):
 def get_questions(question_ids):
     with pool.connection() as conn:
         rows = conn.execute(
-            "SELECT id, category, topic, question, options, answer FROM questions WHERE id = ANY(%s)",
+            "SELECT id, category, topic, question, options, answer, difficulty FROM questions WHERE id = ANY(%s)",
             (question_ids,),
         ).fetchall()
     return {row["id"]: row for row in rows}

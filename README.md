@@ -43,7 +43,7 @@ app/
   schema.sql       tables
   rooms.py         rooms, non-overlapping questions, leaderboard (Redis)
   questions.py     checks for new questions, CSV and JSON upload
-  seed_data.py     100 sample questions in four categories
+  seed_data.py     140 sample questions in four categories, easy to hard
   metrics.py       Prometheus counters and latencies
   static/          the web page (HTML, CSS, JavaScript)
 tests/             30 unit and API tests (real PostgreSQL and Redis)
@@ -149,7 +149,7 @@ alias k='kubectl -n quizarena'
 |---|---|---|
 | 0:00 | Start a room on your laptop, join it from your phone with the code | Two players never see the same question at once; the leaderboard updates live |
 | 0:40 | In `app/static/index.html`, change the headline to "Quiz your friends: version 2", commit and push | The webhook starts Jenkins |
-| 0:50 | Jenkins: Test, Build image, Push, Deploy | 39 tests on real PostgreSQL and Redis; a failure stops everything |
+| 0:50 | Jenkins: Test, Build image, Push, Deploy | 41 tests on real PostgreSQL and Redis; a failure stops everything |
 | 1:00 | `k get pods -w` | **Rolling update**: a new pod becomes ready before an old one stops |
 | 1:40 | Reload the page | New headline; the footer shows the new version (build number and commit) |
 | 1:50 | Load test, below | **HPA**: CPU goes up, pods go from 2 to up to 5 |
@@ -184,6 +184,7 @@ shows that the questions are still there afterwards, because they are on the per
 
 - Invite links and QR codes use the address in the browser. `localhost` opens only on your own computer, so for phones on
   the same Wi-Fi set `PUBLIC_URL=http://<your Wi-Fi address>:8088` in `.env`.
+- Every quiz mixes easy, medium and hard questions in equal parts. Questions added by the admin count as medium.
 - Players have no accounts: the leaderboard groups results by name.
 - Rooms live in Redis for two hours. If Redis restarts, running games are lost; history and questions are not.
 - 10 points per correct answer, 20 seconds per question (`QUESTION_SECONDS` in `k8s/configmap.yaml`).

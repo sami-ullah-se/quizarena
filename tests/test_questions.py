@@ -58,3 +58,15 @@ def test_answer_must_be_a_number_from_0_to_3():
     for answer in (-1, 4, "1", True):
         with pytest.raises(ValueError):
             QuestionIn.model_validate({**body, "answer": answer})
+
+
+def test_sample_questions_are_mixed_and_length_does_not_give_the_answer_away():
+    questions = seed_questions()
+    for category in {q["category"] for q in questions}:
+        rows = [q for q in questions if q["category"] == category]
+        assert len(rows) == 35
+        for level in ("Easy", "Medium", "Hard"):
+            assert sum(q["difficulty"] == level for q in rows) >= 9, (category, level)
+        longest = [q for q in rows if len(q["options"][q["answer"]]) > max(
+            len(o) for i, o in enumerate(q["options"]) if i != q["answer"])]
+        assert len(longest) <= 14, (category, [q["question"] for q in longest])

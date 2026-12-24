@@ -129,6 +129,17 @@ def test_players_choose_the_number_of_questions(client):
     assert create(category="DevOps", questions=100).status_code == 409  # more than the category has
 
 
+def test_a_quiz_mixes_the_difficulties(client):
+    code = client.post("/api/rooms", json={"category": "DevOps", "solo": True}).json()["code"]
+    headers = join(client, code, "Mixer")
+    levels = []
+    for _ in range(10):
+        question = next_question(client, code, headers)["question"]
+        levels.append(question["difficulty"])
+        answer(client, code, headers, question, 0)
+    assert sorted(levels.count(level) for level in ("Easy", "Medium", "Hard")) == [3, 3, 4]
+
+
 def test_nobody_else_can_join_a_solo_game(client):
     code = client.post("/api/rooms", json={"category": "Mixed", "solo": True}).json()["code"]
     join(client, code, "Alone")

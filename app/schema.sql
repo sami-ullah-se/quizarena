@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS questions (
     answer      SMALLINT NOT NULL CHECK (answer BETWEEN 0 AND 3),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'Medium';
 -- The same question text can exist only once, so seeding and uploads can repeat safely.
 CREATE UNIQUE INDEX IF NOT EXISTS questions_text_unique ON questions (lower(question));
 CREATE INDEX IF NOT EXISTS questions_category ON questions (category);
